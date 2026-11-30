@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <title>Ruta — movilidad urbana</title>
+  <link rel="preconnect" href="https://unpkg.com">
+  <link rel="preconnect" href="https://tile.openstreetmap.org">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div id="auth-view" class="auth-layout">
+    <div class="auth-art">
+      <div class="brand brand-light"><span class="brand-mark">R</span> ruta<span class="brand-period">.</span></div>
+      <div class="auth-message">
+        <span class="eyebrow">TU CIUDAD, A TU RITMO</span>
+        <h1>Muévete fácil.<br><em>Llega mejor.</em></h1>
+        <p>Tu próximo viaje está a unos pocos toques de distancia.</p>
+      </div>
+      <div class="auth-foot">Viajes más simples, ciudad a ciudad.</div>
+    </div>
+    <main class="auth-card">
+      <div class="brand brand-dark"><span class="brand-mark">R</span> ruta<span class="brand-period">.</span></div>
+      <h2 id="auth-title">Qué bueno verte</h2>
+      <p class="muted" id="auth-subtitle">Ingresa a tu cuenta para continuar.</p>
+      <form id="auth-form">
+        <div id="name-field" class="field hidden">
+          <label for="auth-name">Nombre completo</label>
+          <input id="auth-name" name="name" autocomplete="name" minlength="2">
+        </div>
+        <div id="phone-field" class="field hidden">
+          <label for="auth-phone">Teléfono <span class="optional">(opcional)</span></label>
+          <input id="auth-phone" name="phone" autocomplete="tel">
+        </div>
+        <div id="role-field" class="field hidden">
+          <label for="auth-role">Quiero registrarme como</label>
+          <select id="auth-role" name="role">
+            <option value="client">Cliente — solicitar viajes</option>
+            <option value="driver">Chofer — conducir y recibir solicitudes</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="auth-email">Correo electrónico</label>
+          <input id="auth-email" name="email" type="email" autocomplete="email" required>
+        </div>
+        <div class="field">
+          <label for="auth-password">Contraseña</label>
+          <input id="auth-password" name="password" type="password" autocomplete="current-password" required>
+          <small id="password-hint" class="field-hint hidden">Usa al menos 10 caracteres.</small>
+        </div>
+        <button class="button button-primary button-wide" id="auth-submit" type="submit">Iniciar sesión <span>→</span></button>
+        <p id="auth-error" class="form-error" role="alert"></p>
+      </form>
+      <p class="auth-switch"><span id="auth-switch-copy">¿Aún no tienes cuenta?</span>
+        <button id="auth-switch" class="text-button" type="button">Crear una cuenta</button>
+      </p>
+    </main>
+  </div>
+
+  <div id="app-view" class="app-layout hidden">
+    <aside class="sidebar">
+      <a class="brand brand-dark sidebar-brand" href="#"><span class="brand-mark">R</span> ruta<span class="brand-period">.</span></a>
+      <div class="workspace-label">ESPACIO DE TRABAJO</div>
+      <nav class="side-nav">
+        <button class="nav-link active" data-panel="home-panel"><span class="nav-icon">⌂</span> Inicio</button>
+        <button class="nav-link" data-panel="rides-panel"><span class="nav-icon">↗</span> Mis viajes</button>
+        <button class="nav-link" data-panel="payments-panel"><span class="nav-icon">＄</span> Cobros y pagos</button>
+        <button class="nav-link admin-nav hidden" data-panel="users-panel"><span class="nav-icon">♙</span> Usuarios</button>
+        <button class="nav-link" data-panel="profile-panel"><span class="nav-icon">⚙</span> Mi perfil</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="help-card"><span class="help-dot"></span><strong>¿Necesitas ayuda?</strong><small>Estamos aquí para ti.</small></div>
+        <button id="logout-button" class="logout-button"><span>↪</span> Cerrar sesión</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div><span class="breadcrumb">RUTA</span><span class="breadcrumb-slash">/</span><span id="page-title">Inicio</span></div>
+        <div class="user-menu"><span class="online-dot"></span><span id="user-name"></span><span id="user-avatar" class="avatar">R</span></div>
+      </header>
+
+      <section id="home-panel" class="page-panel">
+        <div class="welcome-row">
+          <div><span class="eyebrow" id="today-label">MOVILIDAD URBANA</span><h1 id="welcome-title">Buenos días</h1>
+            <p class="muted" id="welcome-copy">¿A dónde vamos hoy?</p></div>
+          <div id="driver-summary" class="driver-summary hidden"><span>INGRESOS NETOS · 80%</span><strong id="driver-earnings">$0.00</strong></div>
+        </div>
+
+        <div id="client-home" class="home-grid hidden">
+          <section class="panel ride-form-panel">
+            <div class="panel-heading"><div><span class="step-tag">01 / NUEVO VIAJE</span><h2>¿A dónde vamos?</h2></div><span class="panel-icon">↗</span></div>
+            <div class="location-field">
+              <span class="location-line"><i class="origin-dot"></i><i class="connector"></i><i class="destination-dot"></i></span>
+              <div class="location-controls">
+                <button id="pick-origin" class="location-choice selected" type="button"><small>PUNTO DE RECOGIDA</small><span id="origin-label">Selecciona en el mapa</span></button>
+                <button id="pick-destination" class="location-choice" type="button"><small>DESTINO</small><span id="destination-label">Selecciona en el mapa</span></button>
+              </div>
+            </div>
+            <div class="ride-options">
+              <label class="field-label" for="payment-method">Forma de pago</label>
+              <select id="payment-method">
+                <option value="cash">Efectivo al chofer</option>
+                <option value="demo">Pago de demostración (sin cargo real)</option>
+              </select>
+            </div>
+            <div class="estimate-box"><div><span>ESTIMADO DEL VIAJE</span><small id="estimate-detail">Elige origen y destino en el mapa</small></div><strong id="estimate-price">—</strong></div>
+            <button id="request-ride" class="button button-primary button-wide" type="button" disabled>Solicitar viaje <span>→</span></button>
+            <p id="ride-message" class="inline-message" role="status"></p>
+          </section>
+          <section class="panel map-panel"><div class="map-toolbar"><div><span class="step-tag">MAPA EN VIVO</span><h2>Tu recorrido</h2></div>
+            <button id="locate-me" class="icon-button" title="Centrar en mi ubicación" type="button">◎</button></div>
+            <div id="map" class="map"></div>
+            <div class="map-legend"><span><i class="origin-dot"></i> Recogida</span><span><i class="destination-dot"></i> Destino</span><span id="route-status">Mapa gratuito</span></div>
+          </section>
+        </div>
+
+        <div id="driver-home" class="home-grid hidden">
+          <section class="panel map-panel driver-map-panel"><div class="map-toolbar"><div><span class="step-tag">MAPA EN VIVO</span><h2>Solicitudes cercanas</h2></div>
+            <button id="driver-locate" class="icon-button" title="Compartir mi ubicación" type="button">◎</button></div>
+            <div id="driver-map" class="map"></div><div class="map-legend"><span><i class="origin-dot"></i> Recogida</span><span><i class="destination-dot"></i> Destino</span><span id="driver-route-status">Ruta gratuita</span><span id="driver-location-status">Activa la ubicación para compartirla</span></div>
+          </section>
+          <section class="panel requests-panel"><div class="panel-heading"><div><span class="step-tag">DISPONIBLES</span><h2>Solicitudes de viaje</h2></div><button id="refresh-rides" class="icon-button" title="Actualizar" type="button">↻</button></div>
+            <div id="available-rides" class="stack-list"></div>
+          </section>
+        </div>
+        <div id="admin-home" class="panel admin-welcome hidden"><span class="step-tag">PANEL DE CONTROL</span><h2>Administración de Ruta</h2><p class="muted">Gestiona las cuentas de clientes y choferes, y revisa la actividad de la plataforma.</p>
+          <div class="admin-shortcuts"><button class="button button-primary" data-go="users-panel">Administrar usuarios →</button><button class="button button-secondary" data-go="payments-panel">Ver pagos →</button></div>
+        </div>
+        <section id="active-trip-panel" class="panel active-trip hidden"></section>
+      </section>
+
+      <section id="rides-panel" class="page-panel hidden">
+        <div class="page-heading"><div><span class="eyebrow">ACTIVIDAD</span><h1>Mis viajes</h1><p class="muted">Consulta el estado y los detalles de tus viajes.</p></div><button id="rides-refresh" class="button button-secondary" type="button">↻ Actualizar</button></div>
+        <div id="rides-list" class="panel stack-list"></div>
+      </section>
+      <section id="payments-panel" class="page-panel hidden">
+        <div class="page-heading"><div><span class="eyebrow">RESUMEN FINANCIERO</span><h1>Cobros y pagos</h1><p class="muted">Historial de pagos y liquidaciones. Los pagos de esta demo no procesan dinero real.</p></div></div>
+        <div id="payments-summary" class="stats-grid"></div><div id="payments-list" class="panel stack-list"></div>
+      </section>
+      <section id="users-panel" class="page-panel hidden">
+        <div class="page-heading"><div><span class="eyebrow">ADMINISTRACIÓN</span><h1>Usuarios</h1><p class="muted">Administra las cuentas, roles y acceso de clientes y choferes.</p></div><button id="users-refresh" class="button button-secondary" type="button">↻ Actualizar</button></div>
+        <div id="users-list" class="panel table-panel"></div>
+      </section>
+      <section id="profile-panel" class="page-panel hidden">
+        <div class="page-heading"><div><span class="eyebrow">TU CUENTA</span><h1>Mi perfil</h1><p class="muted">Actualiza tus datos personales y credenciales.</p></div></div>
+        <form id="profile-form" class="panel profile-form">
+          <div class="profile-avatar" id="profile-avatar">R</div><div class="field"><label for="profile-name">Nombre completo</label><input id="profile-name" required minlength="2"></div>
+          <div class="field"><label for="profile-email">Correo electrónico</label><input id="profile-email" type="email" disabled></div>
+          <div class="field"><label for="profile-phone">Teléfono</label><input id="profile-phone" autocomplete="tel"></div>
+          <div class="field"><label for="profile-password">Nueva contraseña <span class="optional">(déjalo vacío para no cambiarla)</span></label><input id="profile-password" type="password" minlength="10" autocomplete="new-password"></div>
+          <button class="button button-primary" type="submit">Guardar cambios</button><p id="profile-message" class="inline-message" role="status"></p>
+        </form>
+      </section>
+      <footer class="app-footer">Ruta · Plataforma de movilidad urbana <span>Hecho para moverte mejor.</span></footer>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
