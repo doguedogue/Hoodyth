@@ -26,6 +26,8 @@ FARE_BASE = 2.50
 FARE_PER_KM = 0.90
 FARE_PER_MINUTE = 0.12
 DRIVER_SHARE = 0.80
+DISPATCH_RINGS_METERS = (500, 750, 1000, 1250)
+DRIVER_LOCATION_MAX_AGE_SECONDS = 90
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -85,6 +87,23 @@ def initialize_db() -> None:
                 lon REAL NOT NULL,
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS ride_offers (
+                id INTEGER PRIMARY KEY,
+                ride_id INTEGER NOT NULL REFERENCES rides(id),
+                driver_id INTEGER NOT NULL REFERENCES users(id),
+                ring_m INTEGER NOT NULL CHECK (ring_m IN (500, 750, 1000, 1250)),
+                distance_m REAL NOT NULL,
+                status TEXT NOT NULL CHECK (
+                    status IN ('offered', 'accepted', 'declined', 'cancelled')
+                ),
+                offered_at TEXT NOT NULL,
+                responded_at TEXT,
+                UNIQUE (ride_id, driver_id)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS one_active_offer_per_ride
+                ON ride_offers (ride_id) WHERE status = 'offered';
+            CREATE UNIQUE INDEX IF NOT EXISTS one_active_offer_per_driver
+                ON ride_offers (driver_id) WHERE status = 'offered';
             CREATE TABLE IF NOT EXISTS payments (
                 id INTEGER PRIMARY KEY,
                 ride_id INTEGER NOT NULL UNIQUE REFERENCES rides(id),
@@ -219,6 +238,72 @@ def fare_estimate(km: float) -> tuple[float, float]:
     duration_min = road_km / 25 * 60
     amount = round(FARE_BASE + road_km * FARE_PER_KM + duration_min * FARE_PER_MINUTE, 2)
     return amount, round(duration_min)
+
+
+def dispatch_next_driver(db: sqlite3.Connection, ride: sqlite3.Row) -> None:
+    if ride["status"] != "requested":
+        return
+    active_offer = db.execute(
+        "SELECT id FROM ride_offers WHERE ride_id = ? AND status = 'offered'",
+        (ride["id"],),
+    ).fetchone()
+    if active_offer:
+        return
+
+    location_cutoff = (
+        datetime.now(timezone.utc) - timedelta(seconds=DRIVER_LOCATION_MAX_AGE_SECONDS)
+    ).isoformat()
+    drivers = db.execute(
+        """
+        SELECT u.id, location.lat, location.lon
+        FROM users u
+        JOIN driver_locations location ON location.driver_id = u.id
+        WHERE u.role = 'driver' AND u.active = 1
+          AND location.updated_at >= ?
+          AND NOT EXISTS (
+              SELECT 1 FROM rides active_ride
+              WHERE active_ride.driver_id = u.id
+                AND active_ride.status IN ('accepted', 'in_progress')
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM ride_offers prior_offer
+              WHERE prior_offer.ride_id = ? AND prior_offer.driver_id = u.id
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM ride_offers pending_offer
+              WHERE pending_offer.driver_id = u.id AND pending_offer.status = 'offered'
+          )
+        """,
+        (location_cutoff, ride["id"]),
+    ).fetchall()
+
+    candidates = []
+    for driver in drivers:
+        meters = distance_km(
+            ride["pickup_lat"], ride["pickup_lon"], driver["lat"], driver["lon"]
+        ) * 1000
+        ring = next((limit for limit in DISPATCH_RINGS_METERS if meters <= limit), None)
+        if ring is not None:
+            candidates.append((meters, driver["id"], ring))
+
+    if not candidates:
+        return
+    meters, driver_id, ring = min(candidates)
+    db.execute(
+        """
+        INSERT INTO ride_offers (ride_id, driver_id, ring_m, distance_m, status, offered_at)
+        VALUES (?, ?, ?, ?, 'offered', ?)
+        """,
+        (ride["id"], driver_id, ring, round(meters, 1), now()),
+    )
+
+
+def dispatch_waiting_rides(db: sqlite3.Connection) -> None:
+    rides = db.execute(
+        "SELECT * FROM rides WHERE status = 'requested' ORDER BY created_at, id"
+    ).fetchall()
+    for ride in rides:
+        dispatch_next_driver(db, ride)
 
 
 def current_user(
@@ -364,6 +449,13 @@ def admin_update_user(
         )
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail="Cuenta no encontrada")
+        if payload.role != "driver" or not payload.active:
+            db.execute(
+                "UPDATE ride_offers SET status = 'cancelled', responded_at = ? "
+                "WHERE driver_id = ? AND status = 'offered'",
+                (now(), user_id),
+            )
+        dispatch_waiting_rides(db)
         updated = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     return public_user(updated)
 
@@ -372,7 +464,16 @@ def admin_update_user(
 def available_rides(user: Annotated[dict, Depends(require_role("driver"))]):
     with connect_db() as db:
         rows = db.execute(
-            "SELECT * FROM rides WHERE status = 'requested' ORDER BY created_at"
+            """
+            SELECT rides.*, offers.ring_m AS offer_ring_m,
+                   offers.distance_m AS driver_distance_m
+            FROM ride_offers offers
+            JOIN rides ON rides.id = offers.ride_id
+            WHERE offers.driver_id = ? AND offers.status = 'offered'
+              AND rides.status = 'requested'
+            ORDER BY offers.offered_at
+            """,
+            (user["id"],),
         ).fetchall()
         return [ride_response(db, row) for row in rows]
 
@@ -413,12 +514,26 @@ def request_ride(payload: RideInput, user: Annotated[dict, Depends(require_role(
             ),
         )
         row = db.execute("SELECT * FROM rides WHERE id = ?", (cursor.lastrowid,)).fetchone()
+        dispatch_waiting_rides(db)
         return ride_response(db, row)
 
 
 @app.post("/api/rides/{ride_id}/accept")
 def accept_ride(ride_id: int, user: Annotated[dict, Depends(require_role("driver"))]):
     with connect_db() as db:
+        offer = db.execute(
+            """
+            UPDATE ride_offers SET status = 'accepted', responded_at = ?
+            WHERE ride_id = ? AND driver_id = ? AND status = 'offered'
+              AND EXISTS (
+                  SELECT 1 FROM rides
+                  WHERE rides.id = ride_offers.ride_id AND rides.status = 'requested'
+              )
+            """,
+            (now(), ride_id, user["id"]),
+        )
+        if offer.rowcount == 0:
+            raise HTTPException(status_code=409, detail="Este viaje no está asignado a tu cuenta")
         result = db.execute(
             "UPDATE rides SET driver_id = ?, status = 'accepted' "
             "WHERE id = ? AND status = 'requested'",
@@ -427,7 +542,30 @@ def accept_ride(ride_id: int, user: Annotated[dict, Depends(require_role("driver
         if result.rowcount == 0:
             raise HTTPException(status_code=409, detail="El viaje ya fue tomado o no existe")
         row = db.execute("SELECT * FROM rides WHERE id = ?", (ride_id,)).fetchone()
+        dispatch_waiting_rides(db)
         return ride_response(db, row)
+
+
+@app.post("/api/rides/{ride_id}/decline")
+def decline_ride(ride_id: int, user: Annotated[dict, Depends(require_role("driver"))]):
+    with connect_db() as db:
+        result = db.execute(
+            """
+            UPDATE ride_offers SET status = 'declined', responded_at = ?
+            WHERE ride_id = ? AND driver_id = ? AND status = 'offered'
+              AND EXISTS (
+                  SELECT 1 FROM rides
+                  WHERE rides.id = ride_offers.ride_id AND rides.status = 'requested'
+              )
+            """,
+            (now(), ride_id, user["id"]),
+        )
+        if result.rowcount == 0:
+            raise HTTPException(status_code=409, detail="No tienes una oferta activa para este viaje")
+        ride = db.execute("SELECT * FROM rides WHERE id = ?", (ride_id,)).fetchone()
+        dispatch_next_driver(db, ride)
+        dispatch_waiting_rides(db)
+    return {"ride_id": ride_id, "status": "declined"}
 
 
 @app.post("/api/rides/{ride_id}/start")
@@ -461,6 +599,7 @@ def complete_ride(ride_id: int, user: Annotated[dict, Depends(require_role("driv
             "VALUES (?, ?, ?, 'pending', ?)",
             (ride_id, row["amount"], row["payment_method"], now()),
         )
+        dispatch_waiting_rides(db)
         return dict(db.execute("SELECT * FROM rides WHERE id = ?", (ride_id,)).fetchone())
 
 
@@ -492,6 +631,12 @@ def cancel_ride(ride_id: int, user: Annotated[dict, Depends(require_role("client
         )
         if result.rowcount == 0:
             raise HTTPException(status_code=409, detail="Solo puedes cancelar solicitudes aún no aceptadas")
+        db.execute(
+            "UPDATE ride_offers SET status = 'cancelled', responded_at = ? "
+            "WHERE ride_id = ? AND status = 'offered'",
+            (now(), ride_id),
+        )
+        dispatch_waiting_rides(db)
     return {"ride_id": ride_id, "status": "cancelled"}
 
 
@@ -508,6 +653,7 @@ def update_location(
             """,
             (user["id"], payload.lat, payload.lon, now()),
         )
+        dispatch_waiting_rides(db)
     return {"status": "updated"}
 
 

@@ -22,11 +22,13 @@ Si omites esas variables en desarrollo local, el acceso inicial es `admin@taxi.l
 
 El panel `http://127.0.0.1:8000/docs` muestra la documentación interactiva de la API.
 
-Para instalar la dependencia de pruebas y validar el flujo principal:
+Para instalar las herramientas de desarrollo y ejecutar las pruebas, cobertura y análisis estático:
 
 ```powershell
 pip install -r requirements-dev.txt
-py -m unittest discover -s tests -v
+py -m pytest --cov=main --cov-report=term-missing
+py -m bandit -q main.py
+py -m pylint main.py tests\test_workflow.py
 ```
 
 ## Funcionalidades
@@ -34,6 +36,7 @@ py -m unittest discover -s tests -v
 - Registro e inicio de sesión para clientes y choferes, contraseñas con hash scrypt y token firmado.
 - Clientes: editar perfil y contraseña, escoger puntos de recogida/destino en el mapa, revisar tarifa estimada, solicitar o cancelar solicitudes no aceptadas y consultar sus viajes.
 - Choferes: compartir ubicación con permiso del navegador, ver solicitudes disponibles, aceptar viajes, navegar primero hacia la recogida y luego compartir el avance de la ruta mientras conduce. El cliente ve la ubicación y el progreso actualizados cada 3 segundos. El chofer puede cerrar el viaje desde la app.
+- Asignación: se ofrece cada solicitud a un chofer disponible por vez, priorizando la menor distancia y los anillos de 500, 750, 1,000 y 1,250 m. El siguiente chofer solo recibe la oferta si el anterior la rechaza; ubicaciones con más de 90 segundos no cuentan para nuevas asignaciones. Si no hay candidatos, la solicitud queda pendiente hasta que un chofer elegible comparta ubicación.
 - Administradores: listar cuentas, cambiar roles y activar/desactivar accesos; revisar todos los pagos.
 - Tarifas: estimación ilustrativa con tarifa base de $2.50, $0.90/km y $0.12/minuto, sobre distancia vial aproximada (distancia geográfica × 1.25 y velocidad promedio de 25 km/h). La cantidad se fija al solicitar el viaje.
 - Liquidación informativa al chofer: 80% del importe marcado como pagado. No se conecta a una pasarela ni liquida dinero.

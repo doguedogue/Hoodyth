@@ -15,6 +15,7 @@ const state = {
   activeRideId: null,
   routeCache: new Map(),
   locationWatch: null,
+  locationHeartbeat: null,
   pollTimer: null
 };
 
@@ -90,8 +91,10 @@ $("#auth-form").addEventListener("submit", async (event) => {
 
 function logout(showMessage = true) {
   if (state.locationWatch !== null && navigator.geolocation) navigator.geolocation.clearWatch(state.locationWatch);
+  clearInterval(state.locationHeartbeat);
   clearInterval(state.pollTimer);
   state.locationWatch = null;
+  state.locationHeartbeat = null;
   state.token = null;
   state.user = null;
   localStorage.removeItem("ruta_token");
@@ -339,11 +342,18 @@ function startDriverLocation() {
     $("#driver-location-status").textContent = "Geolocalización no disponible";
     return;
   }
-  state.locationWatch = navigator.geolocation.watchPosition((position) => {
+  const updatePosition = (position) => {
     sendLocation(position.coords.latitude, position.coords.longitude, state.activeRideId);
-  }, () => {
+  };
+  const reportLocationError = () => {
     $("#driver-location-status").textContent = "Activa los permisos de ubicación para compartirla";
-  }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 12000 });
+  };
+  const options = { enableHighAccuracy: true, maximumAge: 15000, timeout: 12000 };
+  state.locationWatch = navigator.geolocation.watchPosition(updatePosition, reportLocationError, options);
+  clearInterval(state.locationHeartbeat);
+  state.locationHeartbeat = setInterval(() => {
+    navigator.geolocation.getCurrentPosition(updatePosition, reportLocationError, options);
+  }, 20000);
 }
 
 $("#request-ride").addEventListener("click", async () => {
@@ -430,10 +440,27 @@ function renderAvailable(rides) {
       <p>Destino: ${esc(formatCoordinates(ride.destination_lat, ride.destination_lon))}</p>
       <p>${Number(ride.estimated_distance_km).toFixed(1)} km · ${Math.round(ride.estimated_duration_min)} min aprox.</p></div>
       <strong class="ride-price">${money(ride.amount)}</strong></div>
+      <p class="offer-ring">Anillo ${ringNumber(ride.offer_ring_m)} · ${Math.round(ride.driver_distance_m)} m de la recogida</p>
       <p>Cliente: ${esc(ride.client?.name || "Cliente")}</p>
-      <button class="button button-primary" data-accept="${ride.id}">Aceptar viaje →</button>
+      <div class="request-actions">
+        <button class="button button-secondary" data-decline="${ride.id}">Rechazar</button>
+        <button class="button button-primary" data-accept="${ride.id}">Aceptar viaje →</button>
+      </div>
     </article>`).join("");
   node.querySelectorAll("[data-accept]").forEach((button) => button.addEventListener("click", () => acceptRide(button.dataset.accept)));
+  node.querySelectorAll("[data-decline]").forEach((button) => button.addEventListener("click", () => declineRide(button.dataset.decline)));
+}
+
+function ringNumber(radius) {
+  return ({ 500: 1, 750: 2, 1000: 3, 1250: 4 })[radius] || "—";
+}
+
+async function declineRide(id) {
+  try {
+    await api(`/rides/${id}/decline`, { method: "POST" });
+    toast("Oferta rechazada; se notificará al siguiente chofer cercano");
+    await refreshAll();
+  } catch (error) { toast(error.message, true); await refreshAll(); }
 }
 
 async function acceptRide(id) {
