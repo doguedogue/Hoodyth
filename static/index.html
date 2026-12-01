@@ -4,26 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111827">
-  <title>Ruta — movilidad urbana</title>
+  <title>Hoodyth — Te damos un ray, tu pagas lo justo</title>
   <link rel="preconnect" href="https://unpkg.com">
   <link rel="preconnect" href="https://tile.openstreetmap.org">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/themes.css">
 </head>
 <body>
   <div id="auth-view" class="auth-layout">
     <div class="auth-art">
-      <div class="brand brand-light"><span class="brand-mark">R</span> ruta<span class="brand-period">.</span></div>
+      <div class="brand brand-light"><span class="brand-mark">H</span> Hoodyth<span class="brand-period">.</span></div>
       <div class="auth-message">
         <span class="eyebrow">TU CIUDAD, A TU RITMO</span>
         <h1>Muévete fácil.<br><em>Llega mejor.</em></h1>
-        <p>Tu próximo viaje está a unos pocos toques de distancia.</p>
+        <p>Te damos un ray, tu pagas lo justo.</p>
       </div>
       <div class="auth-foot">Viajes más simples, ciudad a ciudad.</div>
     </div>
     <main class="auth-card">
-      <div class="brand brand-dark"><span class="brand-mark">R</span> ruta<span class="brand-period">.</span></div>
+      <div class="brand brand-dark"><span class="brand-mark">H</span> Hoodyth<span class="brand-period">.</span></div>
       <h2 id="auth-title">Qué bueno verte</h2>
       <p class="muted" id="auth-subtitle">Ingresa a tu cuenta para continuar.</p>
       <form id="auth-form">
@@ -62,13 +63,14 @@
 
   <div id="app-view" class="app-layout hidden">
     <aside class="sidebar">
-      <a class="brand brand-dark sidebar-brand" href="#"><span class="brand-mark">R</span> ruta<span class="brand-period">.</span></a>
+      <a class="brand brand-dark sidebar-brand" href="#"><span class="brand-mark">H</span> Hoodyth<span class="brand-period">.</span></a>
       <div class="workspace-label">ESPACIO DE TRABAJO</div>
       <nav class="side-nav">
         <button class="nav-link active" data-panel="home-panel"><span class="nav-icon">⌂</span> Inicio</button>
         <button class="nav-link" data-panel="rides-panel"><span class="nav-icon">↗</span> Mis viajes</button>
         <button class="nav-link" data-panel="payments-panel"><span class="nav-icon">＄</span> Cobros y pagos</button>
         <button class="nav-link admin-nav hidden" data-panel="users-panel"><span class="nav-icon">♙</span> Usuarios</button>
+        <button class="nav-link admin-nav hidden" data-panel="settings-panel"><span class="nav-icon">⚙</span> Configuración</button>
         <button class="nav-link" data-panel="profile-panel"><span class="nav-icon">⚙</span> Mi perfil</button>
       </nav>
       <div class="sidebar-bottom">
@@ -79,7 +81,7 @@
 
     <main class="main-content">
       <header class="topbar">
-        <div><span class="breadcrumb">RUTA</span><span class="breadcrumb-slash">/</span><span id="page-title">Inicio</span></div>
+        <div><span class="breadcrumb">HOODYTH</span><span class="breadcrumb-slash">/</span><span id="page-title">Inicio</span></div>
         <div class="user-menu"><span class="online-dot"></span><span id="user-name"></span><span id="user-avatar" class="avatar">R</span></div>
       </header>
 
@@ -96,7 +98,9 @@
             <div class="location-field">
               <span class="location-line"><i class="origin-dot"></i><i class="connector"></i><i class="destination-dot"></i></span>
               <div class="location-controls">
+                <div class="address-search-wrap"><input id="pickup-search" class="address-search" type="search" aria-label="Buscar punto de recogida" placeholder="Buscar punto de recogida" autocomplete="off"><div id="pickup-results" class="address-results hidden"></div></div>
                 <button id="pick-origin" class="location-choice selected" type="button"><small>PUNTO DE RECOGIDA</small><span id="origin-label">Selecciona en el mapa</span></button>
+                <div class="address-search-wrap"><input id="destination-search" class="address-search" type="search" aria-label="Buscar destino" placeholder="Buscar destino" autocomplete="off"><div id="destination-results" class="address-results hidden"></div></div>
                 <button id="pick-destination" class="location-choice" type="button"><small>DESTINO</small><span id="destination-label">Selecciona en el mapa</span></button>
               </div>
             </div>
@@ -119,6 +123,7 @@
         </div>
 
         <div id="driver-home" class="home-grid hidden">
+          <div class="availability-bar"><div><strong>Disponibilidad</strong><small id="driver-availability-status">Desconectado: no recibirás solicitudes</small></div><button id="driver-availability" class="button button-secondary" type="button">Conectarme</button></div>
           <section class="panel map-panel driver-map-panel"><div class="map-toolbar"><div><span class="step-tag">MAPA EN VIVO</span><h2>Solicitudes cercanas</h2></div>
             <button id="driver-locate" class="icon-button" title="Compartir mi ubicación" type="button">◎</button></div>
             <div id="driver-map" class="map"></div><div class="map-legend"><span><i class="origin-dot"></i> Recogida</span><span><i class="destination-dot"></i> Destino</span><span id="driver-route-status">Ruta gratuita</span><span id="driver-location-status">Activa la ubicación para compartirla</span></div>
@@ -127,8 +132,8 @@
             <div id="available-rides" class="stack-list"></div>
           </section>
         </div>
-        <div id="admin-home" class="panel admin-welcome hidden"><span class="step-tag">PANEL DE CONTROL</span><h2>Administración de Ruta</h2><p class="muted">Gestiona las cuentas de clientes y choferes, y revisa la actividad de la plataforma.</p>
-          <div class="admin-shortcuts"><button class="button button-primary" data-go="users-panel">Administrar usuarios →</button><button class="button button-secondary" data-go="payments-panel">Ver pagos →</button></div>
+        <div id="admin-home" class="panel admin-welcome hidden"><span class="step-tag">PANEL DE CONTROL</span><h2>Administración de Hoodyth</h2><p class="muted">Gestiona cuentas, tarifas de demostración y la identidad visual de la plataforma.</p>
+          <div class="admin-shortcuts"><button class="button button-primary" data-go="users-panel">Administrar usuarios →</button><button class="button button-secondary" data-go="settings-panel">Configurar tarifas y tema →</button></div>
         </div>
         <section id="active-trip-panel" class="panel active-trip hidden"></section>
       </section>
@@ -145,17 +150,44 @@
         <div class="page-heading"><div><span class="eyebrow">ADMINISTRACIÓN</span><h1>Usuarios</h1><p class="muted">Administra las cuentas, roles y acceso de clientes y choferes.</p></div><button id="users-refresh" class="button button-secondary" type="button">↻ Actualizar</button></div>
         <div id="users-list" class="panel table-panel"></div>
       </section>
+      <section id="settings-panel" class="page-panel hidden">
+        <div class="page-heading"><div><span class="eyebrow">ADMINISTRACIÓN</span><h1>Configuración</h1><p class="muted">Define la paleta global y las tarifas ilustrativas en MXN.</p></div></div>
+        <form id="admin-settings-form" class="panel profile-form settings-form">
+          <h2>Tarifas de demostración (MXN)</h2>
+          <p class="muted">Estos importes son provisionales y no constituyen una tarifa comercial.</p>
+          <div class="settings-fields">
+            <label class="field">Tarifa base<input id="fare-base" type="number" min="0" step="0.01" required></label>
+            <label class="field">Por kilómetro<input id="fare-per-km" type="number" min="0" step="0.01" required></label>
+            <label class="field">Por minuto<input id="fare-per-minute" type="number" min="0" step="0.01" required></label>
+            <label class="field">Paleta global<select id="theme-palette"><option value="forest">Bosque</option><option value="ocean">Océano</option><option value="sunset">Atardecer</option><option value="violet">Violeta</option></select></label>
+          </div>
+          <label class="check-field"><input id="pricing-provisional" type="checkbox"> Mostrar tarifas como provisionales</label>
+          <button class="button button-primary" type="submit">Guardar configuración</button><p id="admin-settings-message" class="inline-message" role="status"></p>
+        </form>
+      </section>
       <section id="profile-panel" class="page-panel hidden">
         <div class="page-heading"><div><span class="eyebrow">TU CUENTA</span><h1>Mi perfil</h1><p class="muted">Actualiza tus datos personales y credenciales.</p></div></div>
         <form id="profile-form" class="panel profile-form">
           <div class="profile-avatar" id="profile-avatar">R</div><div class="field"><label for="profile-name">Nombre completo</label><input id="profile-name" required minlength="2"></div>
           <div class="field"><label for="profile-email">Correo electrónico</label><input id="profile-email" type="email" disabled></div>
           <div class="field"><label for="profile-phone">Teléfono</label><input id="profile-phone" autocomplete="tel"></div>
+          <div class="field"><label for="theme-mode">Apariencia</label><select id="theme-mode"><option value="light">Modo claro</option><option value="dark">Modo oscuro</option></select></div>
           <div class="field"><label for="profile-password">Nueva contraseña <span class="optional">(déjalo vacío para no cambiarla)</span></label><input id="profile-password" type="password" minlength="10" autocomplete="new-password"></div>
           <button class="button button-primary" type="submit">Guardar cambios</button><p id="profile-message" class="inline-message" role="status"></p>
         </form>
+        <form id="driver-profile-form" class="panel profile-form hidden">
+          <h2>Datos del vehículo</h2><p class="muted">Esta información se mostrará al cliente cuando aceptes un viaje.</p>
+          <div class="settings-fields">
+            <label class="field">Marca<input id="vehicle-make" maxlength="80" required></label>
+            <label class="field">Modelo<input id="vehicle-model" maxlength="80" required></label>
+            <label class="field">Color<input id="vehicle-color" maxlength="40" required></label>
+            <label class="field">Año<input id="vehicle-year" type="number" min="1980" max="2100" required></label>
+            <label class="field">Placas<input id="license-plate" maxlength="20" required></label>
+          </div>
+          <button class="button button-primary" type="submit">Guardar vehículo</button><p id="driver-profile-message" class="inline-message" role="status"></p>
+        </form>
       </section>
-      <footer class="app-footer">Ruta · Plataforma de movilidad urbana <span>Hecho para moverte mejor.</span></footer>
+      <footer class="app-footer">Hoodyth · Te damos un ray, tu pagas lo justo <span>Movilidad urbana.</span></footer>
     </main>
   </div>
 

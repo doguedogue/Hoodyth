@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#146b50">
+  <title>Viaje compartido · Hoodyth</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <style>
+    body{margin:0;background:#f4f7f4;color:#17211e;font:16px system-ui,sans-serif}
+    main{max-width:900px;margin:0 auto;padding:24px}
+    h1{margin:0 0 6px;color:#146b50;font-size:24px}
+    #status,#driver{margin:8px 0;color:#526159}
+    #map{height:min(65vh,560px);min-height:320px;border-radius:12px}
+    .safety{display:inline-block;margin-top:12px;color:#146b50;font-weight:700}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Hoodyth · Viaje compartido</h1>
+    <p id="status">Cargando el estado del viaje…</p>
+    <p id="driver"></p>
+    <div id="map" aria-label="Mapa del trayecto"></div>
+    <a class="safety" href="tel:911">Emergencia · llamar al 911</a>
+  </main>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/static/share.js"></script>
+</body>
+</html>

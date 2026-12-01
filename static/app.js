@@ -1,7 +1,9 @@
 const API = "";
 const state = {
-  token: localStorage.getItem("ruta_token"),
+  token: localStorage.getItem("hoodyth_token") || localStorage.getItem("ruta_token"),
   user: null,
+  currency: "MXN",
+  themePalette: "forest",
   authMode: "login",
   map: null,
   markers: [],
@@ -16,12 +18,17 @@ const state = {
   routeCache: new Map(),
   locationWatch: null,
   locationHeartbeat: null,
-  pollTimer: null
+  pollTimer: null,
+  fareTimer: null,
+  estimateRequest: 0,
+  searchTimers: {}
 };
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
-const money = (amount) => `$${Number(amount || 0).toFixed(2)}`;
+const money = (amount) => new Intl.NumberFormat("es-MX", {
+  style: "currency", currency: state.currency
+}).format(Number(amount || 0));
 const statusNames = {
   requested: "Buscando chofer",
   accepted: "Chofer asignado",
@@ -58,7 +65,7 @@ function setAuthMode(mode) {
   state.authMode = mode;
   const register = mode === "register";
   $("#auth-title").textContent = register ? "Crea tu cuenta" : "Qué bueno verte";
-  $("#auth-subtitle").textContent = register ? "Empieza a moverte con Ruta." : "Ingresa a tu cuenta para continuar.";
+  $("#auth-subtitle").textContent = register ? "Empieza a moverte con Hoodyth." : "Ingresa a tu cuenta para continuar.";
   $("#auth-submit").innerHTML = register ? 'Crear cuenta <span>→</span>' : 'Iniciar sesión <span>→</span>';
   $("#auth-switch-copy").textContent = register ? "¿Ya tienes una cuenta?" : "¿Aún no tienes cuenta?";
   $("#auth-switch").textContent = register ? "Iniciar sesión" : "Crear una cuenta";
@@ -82,7 +89,8 @@ $("#auth-form").addEventListener("submit", async (event) => {
     });
     state.token = result.token;
     state.user = result.user;
-    localStorage.setItem("ruta_token", state.token);
+    localStorage.setItem("hoodyth_token", state.token);
+    localStorage.removeItem("ruta_token");
     await enterApp();
   } catch (error) {
     $("#auth-error").textContent = error.message;
@@ -97,7 +105,9 @@ function logout(showMessage = true) {
   state.locationHeartbeat = null;
   state.token = null;
   state.user = null;
+  state.activeRideId = null;
   localStorage.removeItem("ruta_token");
+  localStorage.removeItem("hoodyth_token");
   $("#app-view").classList.add("hidden");
   $("#auth-view").classList.remove("hidden");
   if (showMessage) toast("Sesión cerrada");
@@ -106,6 +116,9 @@ $("#logout-button").addEventListener("click", () => logout());
 
 async function enterApp() {
   state.user = await api("/me");
+  const settings = await api("/settings");
+  state.currency = settings.currency || "MXN";
+  applyTheme(settings.theme_palette, state.user.theme_mode);
   $("#auth-view").classList.add("hidden");
   $("#app-view").classList.remove("hidden");
   $("#user-name").textContent = state.user.name;
@@ -115,16 +128,21 @@ async function enterApp() {
   $("#profile-email").value = state.user.email;
   $("#profile-phone").value = state.user.phone || "";
   $("#profile-avatar").textContent = state.user.name.trim().charAt(0).toUpperCase();
+  $("#theme-mode").value = state.user.theme_mode || "light";
   $$(".admin-nav").forEach((element) => element.classList.toggle("hidden", state.user.role !== "admin"));
   $("#client-home").classList.toggle("hidden", state.user.role !== "client");
   $("#driver-home").classList.toggle("hidden", state.user.role !== "driver");
   $("#admin-home").classList.toggle("hidden", state.user.role !== "admin");
   $("#driver-summary").classList.toggle("hidden", state.user.role !== "driver");
+  $("#driver-profile-form").classList.toggle("hidden", state.user.role !== "driver");
   if (state.user.role === "client") setupMap("map");
   if (state.user.role === "driver") {
     setupMap("driver-map", true);
-    startDriverLocation();
+    setAvailabilityUi(state.user.is_online);
+    if (state.user.is_online) startDriverLocation();
+    loadDriverProfile();
   }
+  if (state.user.role === "admin") loadAdminSettings();
   await refreshAll();
   clearInterval(state.pollTimer);
   state.pollTimer = setInterval(refreshAll, 3000);
@@ -133,6 +151,21 @@ async function enterApp() {
 function greeting() {
   const hour = new Date().getHours();
   return hour < 12 ? "Buenos días" : hour < 19 ? "Buenas tardes" : "Buenas noches";
+}
+
+function applyTheme(palette, mode) {
+  state.themePalette = ["forest", "ocean", "sunset", "violet"].includes(palette) ? palette : "forest";
+  document.documentElement.dataset.palette = state.themePalette;
+  document.documentElement.dataset.theme = mode === "dark" ? "dark" : "light";
+}
+
+function setAvailabilityUi(isOnline) {
+  $("#driver-availability").textContent = isOnline ? "Desconectarme" : "Conectarme";
+  $("#driver-availability").classList.toggle("button-primary", !isOnline);
+  $("#driver-availability").classList.toggle("button-secondary", isOnline);
+  $("#driver-availability-status").textContent = isOnline
+    ? "Conectado: puedes recibir solicitudes cercanas"
+    : "Desconectado: no recibirás solicitudes";
 }
 
 function setupMap(id, driver = false) {
@@ -151,7 +184,7 @@ function setupMap(id, driver = false) {
   }).addTo(map);
   map.on("click", (event) => {
     if (driver || state.user?.role !== "client") return;
-    const point = { lat: event.latlng.lat, lon: event.latlng.lng };
+    const point = { lat: event.latlng.lat, lon: event.latlng.lng, label: "" };
     if (state.selection === "origin") state.origin = point;
     else state.destination = point;
     updateClientMap();
@@ -181,12 +214,12 @@ function updateClientMap() {
   if (state.origin) {
     const marker = L.marker([state.origin.lat, state.origin.lon]).addTo(map).bindPopup("Punto de recogida");
     state.markers.push(marker); points.push([state.origin.lat, state.origin.lon]);
-    $("#origin-label").textContent = `${state.origin.lat.toFixed(4)}, ${state.origin.lon.toFixed(4)}`;
+    $("#origin-label").textContent = state.origin.label || `${state.origin.lat.toFixed(4)}, ${state.origin.lon.toFixed(4)}`;
   } else $("#origin-label").textContent = "Selecciona en el mapa";
   if (state.destination) {
     const marker = L.marker([state.destination.lat, state.destination.lon]).addTo(map).bindPopup("Destino");
     state.markers.push(marker); points.push([state.destination.lat, state.destination.lon]);
-    $("#destination-label").textContent = `${state.destination.lat.toFixed(4)}, ${state.destination.lon.toFixed(4)}`;
+    $("#destination-label").textContent = state.destination.label || `${state.destination.lat.toFixed(4)}, ${state.destination.lon.toFixed(4)}`;
   } else $("#destination-label").textContent = "Selecciona en el mapa";
   if (points.length) map.fitBounds(points, { padding: [45, 45], maxZoom: 14 });
   updateFarePreview();
@@ -202,17 +235,36 @@ function approxKm(a, b) {
 
 function updateFarePreview() {
   const ready = state.origin && state.destination;
-  $("#request-ride").disabled = !ready;
+  const request = ++state.estimateRequest;
+  clearTimeout(state.fareTimer);
+  $("#request-ride").disabled = true;
   if (!ready) {
     $("#estimate-price").textContent = "—";
     $("#estimate-detail").textContent = "Elige origen y destino en el mapa";
     return;
   }
-  const roadKm = Math.max(.5, approxKm(state.origin, state.destination) * 1.25);
-  const minutes = roadKm / 25 * 60;
-  const price = 2.5 + roadKm * .9 + minutes * .12;
-  $("#estimate-price").textContent = money(price);
-  $("#estimate-detail").textContent = `Aprox. ${roadKm.toFixed(1)} km · ${Math.round(minutes)} min`;
+  $("#estimate-price").textContent = "…";
+  $("#estimate-detail").textContent = "Calculando ruta y tarifa...";
+  state.fareTimer = setTimeout(async () => {
+    try {
+      const estimate = await api("/rides/estimate", {
+        method: "POST",
+        body: JSON.stringify({
+          pickup_lat: state.origin.lat, pickup_lon: state.origin.lon,
+          destination_lat: state.destination.lat, destination_lon: state.destination.lon
+        })
+      });
+      if (request !== state.estimateRequest) return;
+      state.currency = estimate.currency || state.currency;
+      $("#estimate-price").textContent = money(estimate.amount);
+      $("#estimate-detail").textContent = `${estimate.pricing_provisional ? "Provisional · " : ""}${estimate.distance_km.toFixed(1)} km · ${estimate.duration_min} min`;
+      $("#request-ride").disabled = false;
+    } catch (error) {
+      if (request !== state.estimateRequest) return;
+      $("#estimate-price").textContent = "—";
+      $("#estimate-detail").textContent = error.message;
+    }
+  }, 350);
 }
 
 async function getRoute(from, to) {
@@ -318,6 +370,49 @@ function choosePoint(which) {
   $("#pick-destination").classList.toggle("selected", which === "destination");
   $("#ride-message").textContent = which === "origin" ? "Haz clic en el mapa para elegir la recogida." : "Haz clic en el mapa para elegir el destino.";
 }
+
+function searchPlaces(which) {
+  const input = $(`#${which}-search`);
+  const results = $(`#${which}-results`);
+  clearTimeout(state.searchTimers[which]);
+  const query = input.value.trim();
+  if (query.length < 3) {
+    results.classList.add("hidden");
+    results.replaceChildren();
+    return;
+  }
+  state.searchTimers[which] = setTimeout(async () => {
+    try {
+      const places = await api(`/places/search?query=${encodeURIComponent(query)}`, { method: "POST" });
+      results.innerHTML = places.map((place, index) =>
+        `<button class="address-result" type="button" data-place-index="${index}">${esc(place.label)}</button>`
+      ).join("") || '<div class="address-result">No se encontraron lugares.</div>';
+      results.classList.remove("hidden");
+      results.querySelectorAll("[data-place-index]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const place = places[Number(button.dataset.placeIndex)];
+          const point = { lat: place.lat, lon: place.lon, label: place.label };
+          if (which === "pickup") state.origin = point;
+          else state.destination = point;
+          results.classList.add("hidden");
+          updateClientMap();
+          state.map?.setView([point.lat, point.lon], 15);
+        });
+      });
+    } catch (error) {
+      results.innerHTML = `<div class="address-result">${esc(error.message)}</div>`;
+      results.classList.remove("hidden");
+    }
+  }, 450);
+}
+$("#pickup-search").addEventListener("input", () => searchPlaces("pickup"));
+$("#destination-search").addEventListener("input", () => searchPlaces("destination"));
+document.addEventListener("click", (event) => {
+  if (!event.target.closest(".address-search-wrap")) {
+    $$(".address-results").forEach((node) => node.classList.add("hidden"));
+  }
+});
+
 $("#locate-me").addEventListener("click", () => locateOnMap(state.map));
 $("#driver-locate").addEventListener("click", () => locateOnMap(state.driverMap, true));
 function locateOnMap(map, share = false) {
@@ -349,12 +444,54 @@ function startDriverLocation() {
     $("#driver-location-status").textContent = "Activa los permisos de ubicación para compartirla";
   };
   const options = { enableHighAccuracy: true, maximumAge: 15000, timeout: 12000 };
+  if (state.locationWatch !== null) navigator.geolocation.clearWatch(state.locationWatch);
   state.locationWatch = navigator.geolocation.watchPosition(updatePosition, reportLocationError, options);
   clearInterval(state.locationHeartbeat);
   state.locationHeartbeat = setInterval(() => {
     navigator.geolocation.getCurrentPosition(updatePosition, reportLocationError, options);
   }, 20000);
 }
+
+$("#driver-availability").addEventListener("click", async () => {
+  const button = $("#driver-availability");
+  button.disabled = true;
+  try {
+    if (state.user.is_online) {
+      await api("/me/availability", {
+        method: "PUT", body: JSON.stringify({ is_online: false })
+      });
+      state.user.is_online = false;
+      if (state.locationWatch !== null) navigator.geolocation.clearWatch(state.locationWatch);
+      clearInterval(state.locationHeartbeat);
+      state.locationWatch = null;
+      setAvailabilityUi(false);
+    } else {
+      if (!navigator.geolocation) throw new Error("Tu navegador no admite geolocalización.");
+      const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, () => reject(
+          new Error("Permite compartir tu ubicación para conectarte.")
+        ), { enableHighAccuracy: true, timeout: 12000 });
+      });
+      await api("/me/location", {
+        method: "PUT",
+        body: JSON.stringify({
+          lat: position.coords.latitude, lon: position.coords.longitude
+        })
+      });
+      await api("/me/availability", {
+        method: "PUT", body: JSON.stringify({ is_online: true })
+      });
+      state.user.is_online = true;
+      setAvailabilityUi(true);
+      startDriverLocation();
+    }
+    await refreshAll();
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $("#request-ride").addEventListener("click", async () => {
   if (!state.origin || !state.destination) return;
@@ -367,6 +504,8 @@ $("#request-ride").addEventListener("click", async () => {
       body: JSON.stringify({
         pickup_lat: state.origin.lat, pickup_lon: state.origin.lon,
         destination_lat: state.destination.lat, destination_lon: state.destination.lon,
+        pickup_address: state.origin.label || "",
+        destination_address: state.destination.label || "",
         payment_method: $("#payment-method").value
       })
     });
@@ -382,7 +521,12 @@ $("#request-ride").addEventListener("click", async () => {
 async function refreshAll() {
   if (!state.token || !state.user) return;
   try {
-    const [rides, payments] = await Promise.all([api("/rides"), api("/payments")]);
+    const [rides, payments, settings] = await Promise.all([
+      api("/rides"), api("/payments"), api("/settings")
+    ]);
+    if (settings.theme_palette !== state.themePalette) {
+      applyTheme(settings.theme_palette, state.user.theme_mode);
+    }
     renderRides(rides);
     renderPayments(payments);
     if (state.user.role === "driver") {
@@ -400,7 +544,9 @@ function formatCoordinates(lat, lon) {
   return `${Number(lat).toFixed(4)}, ${Number(lon).toFixed(4)}`;
 }
 function rideAddress(ride) {
-  return `${formatCoordinates(ride.pickup_lat, ride.pickup_lon)} → ${formatCoordinates(ride.destination_lat, ride.destination_lon)}`;
+  const pickup = ride.pickup_address || formatCoordinates(ride.pickup_lat, ride.pickup_lon);
+  const destination = ride.destination_address || formatCoordinates(ride.destination_lat, ride.destination_lon);
+  return `${pickup} → ${destination}`;
 }
 function renderRides(rides) {
   const node = $("#rides-list");
@@ -412,12 +558,27 @@ function renderRides(rides) {
         <p>${esc(rideAddress(ride))}</p>${ride.driver ? `<p>Chofer: ${esc(ride.driver.name)}${ride.driver.phone ? ` · ${esc(ride.driver.phone)}` : ""}</p>` : ""}
         <p>${Number(ride.estimated_distance_km).toFixed(1)} km estimados · ${Math.round(ride.estimated_duration_min)} min</p></div>
         <span class="status-pill status-${ride.status}">${statusNames[ride.status]}</span></div>
-        <div class="ride-meta"><span>${new Date(ride.created_at).toLocaleString("es")}</span><strong class="ride-price">${money(ride.amount)}</strong></div>
+        <div class="ride-meta"><span>${new Date(ride.created_at).toLocaleString("es-MX")}</span><strong class="ride-price">${money(ride.amount)}</strong></div>
         ${ride.status === "requested" && state.user.role === "client" ? `<button class="button button-secondary" data-cancel="${ride.id}">Cancelar solicitud</button>` : ""}
+        ${ride.status === "completed" && !ride.ratings?.some((rating) => rating.rater_id === state.user.id)
+          ? `<div class="rating-form"><label for="rating-${ride.id}">Calificar viaje</label><select id="rating-${ride.id}" data-rating-score="${ride.id}"><option value="5">5 · Excelente</option><option value="4">4 · Bueno</option><option value="3">3 · Regular</option><option value="2">2 · Malo</option><option value="1">1 · Muy malo</option></select><button class="button button-secondary" data-rate="${ride.id}">Enviar</button></div>`
+          : ""}
       </article>`).join("");
     node.querySelectorAll("[data-cancel]").forEach((button) => button.addEventListener("click", () => cancelRide(button.dataset.cancel)));
+    node.querySelectorAll("[data-rate]").forEach((button) => button.addEventListener("click", () => rateRide(button.dataset.rate)));
   }
   renderActiveTrip(rides);
+}
+
+async function rateRide(id) {
+  const score = Number($(`[data-rating-score="${id}"]`).value);
+  try {
+    await api(`/rides/${id}/rating`, { method: "POST", body: JSON.stringify({ score }) });
+    toast("Gracias por calificar el viaje");
+    await refreshAll();
+  } catch (error) {
+    toast(error.message, true);
+  }
 }
 
 async function cancelRide(id) {
@@ -436,11 +597,12 @@ function renderAvailable(rides) {
   }
   node.innerHTML = rides.map((ride) => `
     <article class="ride-card"><div class="ride-card-top"><div><h3>Solicitud #${ride.id}</h3>
-      <p>Recogida: ${esc(formatCoordinates(ride.pickup_lat, ride.pickup_lon))}</p>
-      <p>Destino: ${esc(formatCoordinates(ride.destination_lat, ride.destination_lon))}</p>
+      <p>Recogida: ${esc(ride.pickup_address || formatCoordinates(ride.pickup_lat, ride.pickup_lon))}</p>
+      <p>Destino: ${esc(ride.destination_address || formatCoordinates(ride.destination_lat, ride.destination_lon))}</p>
       <p>${Number(ride.estimated_distance_km).toFixed(1)} km · ${Math.round(ride.estimated_duration_min)} min aprox.</p></div>
       <strong class="ride-price">${money(ride.amount)}</strong></div>
       <p class="offer-ring">Anillo ${ringNumber(ride.offer_ring_m)} · ${Math.round(ride.driver_distance_m)} m de la recogida</p>
+      <p>Oferta disponible por 30 segundos</p>
       <p>Cliente: ${esc(ride.client?.name || "Cliente")}</p>
       <div class="request-actions">
         <button class="button button-secondary" data-decline="${ride.id}">Rechazar</button>
@@ -480,11 +642,14 @@ function renderActiveTrip(rides) {
   node.classList.toggle("hidden", !active || state.user.role === "admin");
   if (!active || state.user.role === "admin") return;
   const driver = state.user.role === "driver";
+  const vehicle = active.driver_profile;
   node.innerHTML = `<span class="step-tag">VIAJE ACTIVO · #${active.id}</span>
     <div class="ride-card-top"><div><h3>${active.status === "accepted" ? (driver ? "Dirígete al punto de recogida" : "Tu chofer está en camino") : "Viaje en curso"}</h3>
-      <p class="trip-route">${esc(rideAddress(active))}</p>${active.driver ? `<p>Chofer: ${esc(active.driver.name)}${active.driver.phone ? ` · ${esc(active.driver.phone)}` : ""}</p>` : ""}</div>
+      <p class="trip-route">${esc(rideAddress(active))}</p>${active.driver ? `<p>Chofer: ${esc(active.driver.name)}</p>` : ""}
+      ${vehicle && !driver ? `<p>Vehículo: ${esc([vehicle.vehicle_color, vehicle.vehicle_make, vehicle.vehicle_model, vehicle.vehicle_year].filter(Boolean).join(" "))} · Placas ${esc(vehicle.license_plate || "pendientes")}</p>` : ""}</div>
       <span class="status-pill status-${active.status}">${statusNames[active.status]}</span></div>
-      ${driver ? `<div class="trip-actions">${active.status === "accepted" ? `<button class="button button-primary" data-start="${active.id}">Iniciar viaje</button>` : `<button class="button button-primary" data-complete="${active.id}">Completar viaje</button>`}</div>` : ""}`;
+      ${driver ? `<div class="trip-actions">${active.status === "accepted" ? `<button class="button button-primary" data-start="${active.id}">Iniciar viaje</button>` : `<button class="button button-primary" data-complete="${active.id}">Completar viaje</button>`}</div>` :
+        `<div class="trip-safety-actions"><button class="button button-secondary" data-share="${active.id}">Compartir viaje</button><a href="tel:911">Emergencia · llamar al 911</a></div>`}`;
   const pointA = active.status === "accepted" && driver && active.driver_location
   ? active.driver_location : { lat: active.pickup_lat, lon: active.pickup_lon };
   const pointB = active.status === "accepted" && driver
@@ -497,12 +662,33 @@ function renderActiveTrip(rides) {
     } else {
       drawRoute(state.driverMap, pointA, pointB, state.driverRouteLayers);
     }
+  } else if (state.map && active.status === "accepted" && active.driver_location) {
+    clearLayers(state.map, state.markers, state.routeLayers);
+    drawRoute(
+      state.map,
+      active.driver_location,
+      { lat: active.pickup_lat, lon: active.pickup_lon },
+      state.routeLayers,
+      false
+    );
   } else if (state.map) {
     clearLayers(state.map, state.markers, state.routeLayers);
     drawTripProgress(state.map, active, state.routeLayers, state.markers, false);
   }
   node.querySelector("[data-start]")?.addEventListener("click", () => transitionRide(active.id, "start"));
   node.querySelector("[data-complete]")?.addEventListener("click", () => transitionRide(active.id, "complete"));
+  node.querySelector("[data-share]")?.addEventListener("click", () => shareRide(active.id));
+}
+
+async function shareRide(id) {
+  try {
+    const result = await api(`/rides/${id}/share`, { method: "POST" });
+    const url = `${window.location.origin}/s/${encodeURIComponent(result.token)}`;
+    await navigator.clipboard.writeText(url);
+    toast("Enlace de seguimiento copiado");
+  } catch (error) {
+    toast(error.message, true);
+  }
 }
 
 async function transitionRide(id, action) {
@@ -583,7 +769,13 @@ $("#profile-form").addEventListener("submit", async (event) => {
         new_password: $("#profile-password").value || null
       })
     });
+    const preference = await api("/me/preferences", {
+      method: "PUT",
+      body: JSON.stringify({ mode: $("#theme-mode").value })
+    });
     state.user = updated;
+    state.user.theme_mode = preference.theme_mode;
+    applyTheme(state.themePalette, preference.theme_mode);
     $("#user-name").textContent = updated.name;
     $("#user-avatar").textContent = updated.name.trim().charAt(0).toUpperCase();
     $("#profile-avatar").textContent = updated.name.trim().charAt(0).toUpperCase();
@@ -593,16 +785,93 @@ $("#profile-form").addEventListener("submit", async (event) => {
   } catch (error) { message.textContent = error.message; message.classList.add("error"); }
 });
 
+async function loadAdminSettings() {
+  try {
+    const settings = await api("/admin/settings");
+    $("#fare-base").value = settings.fare_base;
+    $("#fare-per-km").value = settings.fare_per_km;
+    $("#fare-per-minute").value = settings.fare_per_minute;
+    $("#pricing-provisional").checked = settings.pricing_provisional;
+    $("#theme-palette").value = settings.theme_palette;
+  } catch (error) {
+    $("#admin-settings-message").textContent = error.message;
+    $("#admin-settings-message").classList.add("error");
+  }
+}
+
+$("#admin-settings-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const message = $("#admin-settings-message");
+  message.textContent = "";
+  try {
+    const settings = await api("/admin/settings", {
+      method: "PUT",
+      body: JSON.stringify({
+        fare_base: Number($("#fare-base").value),
+        fare_per_km: Number($("#fare-per-km").value),
+        fare_per_minute: Number($("#fare-per-minute").value),
+        pricing_provisional: $("#pricing-provisional").checked,
+        theme_palette: $("#theme-palette").value
+      })
+    });
+    state.themePalette = settings.theme_palette;
+    applyTheme(settings.theme_palette, state.user.theme_mode);
+    message.textContent = "Configuración guardada.";
+    await refreshAll();
+  } catch (error) {
+    message.textContent = error.message;
+    message.classList.add("error");
+  }
+});
+
+async function loadDriverProfile() {
+  try {
+    const profile = await api("/driver/profile");
+    $("#vehicle-make").value = profile.vehicle_make || "";
+    $("#vehicle-model").value = profile.vehicle_model || "";
+    $("#vehicle-color").value = profile.vehicle_color || "";
+    $("#vehicle-year").value = profile.vehicle_year || "";
+    $("#license-plate").value = profile.license_plate || "";
+  } catch (error) {
+    $("#driver-profile-message").textContent = error.message;
+    $("#driver-profile-message").classList.add("error");
+  }
+}
+
+$("#driver-profile-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const message = $("#driver-profile-message");
+  message.textContent = "";
+  try {
+    await api("/driver/profile", {
+      method: "PUT",
+      body: JSON.stringify({
+        vehicle_make: $("#vehicle-make").value.trim(),
+        vehicle_model: $("#vehicle-model").value.trim(),
+        vehicle_color: $("#vehicle-color").value.trim(),
+        vehicle_year: Number($("#vehicle-year").value),
+        license_plate: $("#license-plate").value.trim()
+      })
+    });
+    message.textContent = "Datos del vehículo guardados.";
+    toast("Vehículo actualizado");
+  } catch (error) {
+    message.textContent = error.message;
+    message.classList.add("error");
+  }
+});
+
 function showPanel(panelId) {
-  if (panelId === "users-panel" && state.user?.role !== "admin") return;
+  if (["users-panel", "settings-panel"].includes(panelId) && state.user?.role !== "admin") return;
   $$(".page-panel").forEach((panel) => panel.classList.toggle("hidden", panel.id !== panelId));
   $$(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.panel === panelId));
-  const titles = { "home-panel": "Inicio", "rides-panel": "Mis viajes", "payments-panel": "Cobros y pagos", "users-panel": "Usuarios", "profile-panel": "Mi perfil" };
+  const titles = { "home-panel": "Inicio", "rides-panel": "Mis viajes", "payments-panel": "Cobros y pagos", "users-panel": "Usuarios", "settings-panel": "Configuración", "profile-panel": "Mi perfil" };
   $("#page-title").textContent = titles[panelId] || "Inicio";
   if (panelId === "home-panel") {
     setTimeout(() => { state.map?.invalidateSize(); state.driverMap?.invalidateSize(); }, 80);
   }
   if (panelId === "rides-panel" || panelId === "payments-panel" || panelId === "users-panel") refreshAll();
+  if (panelId === "settings-panel") loadAdminSettings();
 }
 $$(".nav-link").forEach((link) => link.addEventListener("click", () => showPanel(link.dataset.panel)));
 $$("[data-go]").forEach((button) => button.addEventListener("click", () => showPanel(button.dataset.go)));
