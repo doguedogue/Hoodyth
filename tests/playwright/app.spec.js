@@ -51,22 +51,3 @@ test("driver can register and reach the driver home", async ({ page }) => {
   await expect(page.locator("#driver-summary")).toBeVisible();
   await expect(page.locator("#client-home")).toBeHidden();
 });
-
-test("seeded admin can sign in and access admin navigation", async ({ page }) => {
-  await page.locator("#auth-email").fill("admin@playwright.test");
-  await page.locator("#auth-password").fill("admin-e2e-password");
-  await page.locator("#auth-submit").click();
-
-  await expect(page.locator("#admin-home")).toBeVisible();
-  await expect(page.locator(".admin-nav").first()).toBeVisible();
-  await expect(page.locator("#client-home")).toBeHidden();
-});
-
-test("seeded client can sign in", async ({ page }) => {
-  await page.locator("#auth-email").fill("client@playwright.test");
-  await page.locator("#auth-password").fill("client-e2e-password");
-  await page.locator("#auth-submit").click();
-
-  await expect(page.locator("#client-home")).toBeVisible();
-  await expect(page.locator("#user-name")).toHaveText("Usuario de prueba");
-});

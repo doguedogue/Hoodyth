@@ -28,14 +28,19 @@ py -m bandit -q main.py
 py -m pylint main.py tests\test_workflow.py
 ```
 
+## Test Playwright
+
 Las pruebas de interfaz usan Playwright para Node.js:
 
 ```powershell
 npm ci
 npx playwright install chromium
 npm test
+npx playwright test --ui
 npm run test:production
 ```
+
+`npm test` inicia sesión una vez con cada cuenta local de admin, chofer y cliente, y reutiliza los estados guardados para comprobar las vistas de cada rol. Esos estados se guardan temporalmente y se eliminan al terminar la ejecución.
 
 Las pruebas locales cubren los flujos completos. Las pruebas de producción registran un cliente y un chofer de prueba, que quedarán en la base de producción después de ejecutarlas.
 
