@@ -34,7 +34,10 @@ Las pruebas de interfaz usan Playwright para Node.js:
 npm ci
 npx playwright install chromium
 npm test
+npm run test:production
 ```
+
+Las pruebas locales cubren los flujos completos. Las pruebas de producción registran un cliente y un chofer de prueba, que quedarán en la base de producción después de ejecutarlas.
 
 GitHub Actions ejecuta estas validaciones en cada `push` y también permite iniciarlas manualmente desde la pestaña **Actions**.
 

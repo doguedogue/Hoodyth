@@ -10,6 +10,7 @@ process.env.PLAYWRIGHT_DATABASE_PATH = databasePath;
 
 module.exports = defineConfig({
   testDir: "./tests/playwright",
+  testMatch: "**/app.spec.js",
   fullyParallel: false,
   workers: 1,
   reporter: "list",
