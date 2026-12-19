@@ -41,8 +41,19 @@ npm run test:production
 ```
 
 `npm test` inicia sesión una vez con cada cuenta local de admin, chofer y cliente, y reutiliza los estados guardados para comprobar las vistas de cada rol. Esos estados se guardan temporalmente y se eliminan al terminar la ejecución.
+El servidor de pruebas usa respuestas deterministas para rutas y mapas, sin depender de servicios externos.
 
-Las pruebas locales cubren los flujos completos. Las pruebas de producción registran un cliente y un chofer de prueba, que quedarán en la base de producción después de ejecutarlas.
+Los flujos funcionales están en el proyecto `workflows`, separado de `auth`, y sus nombres indican el rol:
+
+- `CLIENTE | busca puntos, calcula tarifa, solicita y cancela un viaje`
+- `CHOFER | se conecta, recibe y rechaza una oferta`
+- `CHOFER | guarda y vuelve a cargar los datos del vehículo`
+- `CLIENTE | actualiza perfil, contraseña y apariencia y restaura los valores`
+- `VIAJE INTEGRAL | cliente solicita, chofer completa y cobra, ambos califican y admin consulta`
+- `ADMIN | cambia rol y desactiva el acceso de una cuenta`
+- `ADMIN | actualiza tarifas y tema global y restaura la configuración`
+
+Las pruebas de producción registran un cliente y un chofer de prueba, que quedarán en la base de producción después de ejecutarlas.
 
 GitHub Actions ejecuta estas validaciones en cada `push` y también permite iniciarlas manualmente desde la pestaña **Actions**.
 

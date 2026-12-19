@@ -518,7 +518,7 @@ $("#request-ride").addEventListener("click", async () => {
   } finally { button.disabled = false; updateFarePreview(); }
 });
 
-async function refreshAll() {
+async function refreshAll({ includeUsers = false } = {}) {
   if (!state.token || !state.user) return;
   try {
     const [rides, payments, settings] = await Promise.all([
@@ -532,7 +532,7 @@ async function refreshAll() {
     if (state.user.role === "driver") {
       const available = await api("/rides/available");
       renderAvailable(available);
-    } else if (state.user.role === "admin") {
+    } else if (state.user.role === "admin" && includeUsers) {
       renderUsers(await api("/admin/users"));
     }
   } catch (error) {
@@ -752,7 +752,7 @@ async function saveUser(id) {
       body: JSON.stringify({ role: row.querySelector(".user-role").value, active: row.querySelector(".user-active").value === "true" })
     });
     toast("Cuenta actualizada");
-    await refreshAll();
+    await refreshAll({ includeUsers: true });
   } catch (error) { toast(error.message, true); }
 }
 
@@ -870,14 +870,15 @@ function showPanel(panelId) {
   if (panelId === "home-panel") {
     setTimeout(() => { state.map?.invalidateSize(); state.driverMap?.invalidateSize(); }, 80);
   }
-  if (panelId === "rides-panel" || panelId === "payments-panel" || panelId === "users-panel") refreshAll();
+  if (panelId === "rides-panel" || panelId === "payments-panel") refreshAll();
+  if (panelId === "users-panel") refreshAll({ includeUsers: true });
   if (panelId === "settings-panel") loadAdminSettings();
 }
 $$(".nav-link").forEach((link) => link.addEventListener("click", () => showPanel(link.dataset.panel)));
 $$("[data-go]").forEach((button) => button.addEventListener("click", () => showPanel(button.dataset.go)));
 $("#refresh-rides").addEventListener("click", refreshAll);
 $("#rides-refresh").addEventListener("click", refreshAll);
-$("#users-refresh").addEventListener("click", refreshAll);
+$("#users-refresh").addEventListener("click", () => refreshAll({ includeUsers: true }));
 
 if (state.token) {
   enterApp().catch(() => logout(false));

@@ -6,6 +6,7 @@ const accounts = require("./tests/playwright/test-accounts");
 
 const localPython = path.join(__dirname, ".venv", "Scripts", "python.exe");
 const python = process.env.PYTHON || (fs.existsSync(localPython) ? localPython : "python");
+const testServer = path.join(__dirname, "tests", "playwright", "run_server.py");
 const databasePath = process.env.PLAYWRIGHT_DATABASE_PATH
   || path.join(os.tmpdir(), `hoodyth-playwright-${process.pid}.db`);
 const authDirectory = process.env.PLAYWRIGHT_AUTH_DIRECTORY
@@ -38,10 +39,15 @@ module.exports = defineConfig({
       name: "roles",
       testMatch: "**/roles.spec.js",
       dependencies: ["auth"]
+    },
+    {
+      name: "workflows",
+      testMatch: "**/workflows.spec.js",
+      dependencies: ["auth"]
     }
   ],
   webServer: {
-    command: `"${python}" -m uvicorn main:app --host 127.0.0.1 --port 8765 --log-level warning`,
+    command: `"${python}" "${testServer}"`,
     url: "http://127.0.0.1:8765",
     timeout: 30_000,
     reuseExistingServer: false,
