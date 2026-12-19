@@ -28,6 +28,14 @@ py -m bandit -q main.py
 py -m pylint main.py tests\test_workflow.py
 ```
 
+Las pruebas de interfaz usan Playwright para Node.js:
+
+```powershell
+npm ci
+npx playwright install chromium
+npm test
+```
+
 GitHub Actions ejecuta estas validaciones en cada `push` y también permite iniciarlas manualmente desde la pestaña **Actions**.
 
 ## Funcionalidades

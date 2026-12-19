@@ -32,3 +32,18 @@ jobs:
 
       - name: Run Pylint
         run: python -m pylint --errors-only main.py tests/test_workflow.py
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright tests
+        run: npm test
