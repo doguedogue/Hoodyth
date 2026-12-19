@@ -5,6 +5,7 @@ Aplicación web MVP para solicitar y atender viajes, construida con FastAPI, SQL
 ## Ejecutar en local
 
 Requiere Python 3.10 o superior.
+`requirements.txt` instala `fastapi[standard]`, que incluye las dependencias de la CLI `fastapi` usada por el despliegue. Las variables de entorno configuran la aplicación, pero no instalan dependencias.
 
 ```powershell
 py -m venv .venv
@@ -30,6 +31,8 @@ py -m pytest --cov=main --cov-report=term-missing
 py -m bandit -q main.py
 py -m pylint main.py tests\test_workflow.py
 ```
+
+GitHub Actions ejecuta estas validaciones en cada `push` y también permite iniciarlas manualmente desde la pestaña **Actions**.
 
 ## Funcionalidades
 
