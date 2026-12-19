@@ -6,3 +6,5 @@ app.db
 node_modules/
 playwright-report/
 test-results/
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
