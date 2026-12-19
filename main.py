@@ -15,6 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote_plus
 from urllib.request import Request, urlopen
 
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
@@ -23,6 +24,7 @@ from starlette.responses import FileResponse
 
 
 ROOT = Path(__file__).resolve().parent
+load_dotenv(ROOT / ".env")
 DATABASE = Path(os.getenv("DATABASE_PATH", str(ROOT / "app.db")))
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-this-secret-key-before-deploying").encode()
 TOKEN_TTL_HOURS = 24
@@ -168,15 +170,50 @@ def initialize_db() -> None:
             "INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)",
             FARE_DEFAULTS.items(),
         )
-        admin_email = os.getenv("ADMIN_EMAIL", "admin@taxi.local").strip().lower()
-        admin_password = os.getenv("ADMIN_PASSWORD", "admin1234!")
-        exists = db.execute("SELECT id FROM users WHERE email = ?", (admin_email,)).fetchone()
-        if not exists:
-            db.execute(
-                "INSERT INTO users (name, email, password_hash, role, created_at) "
-                "VALUES (?, ?, ?, 'admin', ?)",
-                ("Administrador", admin_email, hash_password(admin_password), now()),
-            )
+        seed_accounts = (
+            (
+                "ADMIN_EMAIL",
+                "ADMIN_PASSWORD",
+                "Administrador",
+                "admin",
+                "admin@taxi.local",
+                "admin1234!",
+            ),
+            ("DRIVER_EMAIL", "DRIVER_PASSWORD", "Chofer de prueba", "driver", None, None),
+            ("USER_EMAIL", "USER_PASSWORD", "Usuario de prueba", "client", None, None),
+        )
+        seed_emails = set()
+        for account in seed_accounts:
+            (
+                email_variable,
+                password_variable,
+                name,
+                role,
+                default_email,
+                default_password,
+            ) = account
+            email = os.getenv(email_variable, default_email)
+            password = os.getenv(password_variable, default_password)
+            if email is None and password is None:
+                continue
+            if not email or not email.strip() or not password:
+                raise RuntimeError(f"Configura {email_variable} y {password_variable} juntos")
+            email = email.strip().lower()
+            if email in seed_emails:
+                raise RuntimeError("Las cuentas iniciales deben usar correos distintos")
+            seed_emails.add(email)
+            exists = db.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+            if not exists:
+                cursor = db.execute(
+                    "INSERT INTO users (name, email, password_hash, role, created_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (name, email, hash_password(password), role, now()),
+                )
+                if role == "driver":
+                    db.execute(
+                        "INSERT INTO driver_profiles (driver_id, updated_at) VALUES (?, ?)",
+                        (cursor.lastrowid, now()),
+                    )
 
 
 def _ensure_column(db: sqlite3.Connection, table: str, column: str, definition: str) -> None:

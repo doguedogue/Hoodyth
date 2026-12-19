@@ -5,21 +5,17 @@ Aplicación web MVP para solicitar y atender viajes, construida con FastAPI, SQL
 ## Ejecutar en local
 
 Requiere Python 3.10 o superior.
-`requirements.txt` instala `fastapi[standard]`, que incluye las dependencias de la CLI `fastapi` usada por el despliegue. Las variables de entorno configuran la aplicación, pero no instalan dependencias.
+`requirements.txt` instala `fastapi[standard]`, que incluye las dependencias de la CLI `fastapi` usada por el despliegue.
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-$env:ADMIN_EMAIL = "admin@hoodyth.local"
-$env:ADMIN_PASSWORD = "cambia-esta-clave-por-una-segura"
-$env:SECRET_KEY = "reemplaza-por-un-secreto-aleatorio-largo"
+Copy-Item .env-aux .env
 uvicorn main:app --reload
 ```
 
-Abre <http://127.0.0.1:8000>. La base SQLite se crea como `app.db` al iniciar. El primer inicio crea el administrador configurado con `ADMIN_EMAIL` y `ADMIN_PASSWORD`; cambiar esas variables después no modifica la cuenta ya creada. El valor de desarrollo de la clave de firma no debe usarse en producción. Con `APP_ENV=production`, el servidor exige `SECRET_KEY` y `ADMIN_PASSWORD`.
-
-Si omites esas variables en desarrollo local, el acceso inicial es `admin@taxi.local` / `admin1234!`. Cambia la contraseña desde el perfil o define las variables antes del primer inicio; estas credenciales de demostración no son adecuadas para producción.
+Abre <http://127.0.0.1:8000>. La base SQLite se crea como `app.db` al iniciar.
 
 La documentación interactiva de la API está disponible en <http://127.0.0.1:8000/docs>.
 

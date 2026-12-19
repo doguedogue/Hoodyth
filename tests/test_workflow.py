@@ -37,6 +37,40 @@ class RideWorkflowTests(unittest.TestCase):
         result = response.json()
         return {"Authorization": f"Bearer {result['token']}"}
 
+    def test_initializes_configured_admin_driver_and_client(self):
+        seed_accounts = (
+            ("ADMIN", "admin", "seed-admin@example.com", "secure-admin-password"),
+            ("DRIVER", "driver", "seed-driver@example.com", "secure-driver-password"),
+            ("USER", "client", "seed-client@example.com", "secure-client-password"),
+        )
+        environment = {
+            f"{prefix}_EMAIL": email
+            for prefix, _, email, _ in seed_accounts
+        }
+        environment.update(
+            {
+                f"{prefix}_PASSWORD": password
+                for prefix, _, _, password in seed_accounts
+            }
+        )
+        with patch.dict("os.environ", environment):
+            main.initialize_db()
+
+        for _, role, email, password in seed_accounts:
+            response = self.client.post(
+                "/api/auth/login",
+                json={"email": email, "password": password},
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["user"]["role"], role)
+
+        with main.connect_db() as db:
+            driver_profile = db.execute(
+                "SELECT 1 FROM driver_profiles WHERE driver_id = "
+                "(SELECT id FROM users WHERE email = 'seed-driver@example.com')"
+            ).fetchone()
+        self.assertIsNotNone(driver_profile)
+
     def set_driver_location(self, headers, lat, lon):
         """Update a driver's location through the API."""
         response = self.client.put(
